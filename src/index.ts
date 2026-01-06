@@ -30,6 +30,7 @@ const KASPA_NEWS_ENDPOINTS = [
   "miners-tweets",
 ] as const;
 type KaspaNewsEndpoint = (typeof KASPA_NEWS_ENDPOINTS)[number];
+const KASPA_NEWS_TIMEOUT_MS = 15000;
 
 interface Round1Result {
   tweet: Tweet;
@@ -75,14 +76,39 @@ async function getKaspaNewsFeed(limit?: number): Promise<Tweet[]> {
 }
 
 async function fetchKaspaNewsEndpoint(endpoint: KaspaNewsEndpoint): Promise<Tweet[]> {
-  const res = await fetch(`${KASPA_NEWS_BASE_URL}/${endpoint}`, {
-    headers: { Accept: "application/json" },
-  });
+  const url = `${KASPA_NEWS_BASE_URL}/${endpoint}`;
+  let res: Response;
+  try {
+    res = await fetchWithTimeout(
+      url,
+      { headers: { Accept: "application/json" } },
+      KASPA_NEWS_TIMEOUT_MS
+    );
+  } catch (error) {
+    if (error instanceof Error && error.name === "AbortError") {
+      throw new Error(`Timed out fetching kaspa.news/${endpoint} after ${KASPA_NEWS_TIMEOUT_MS}ms`);
+    }
+    throw error;
+  }
   if (!res.ok) {
     throw new Error(`Failed to fetch kaspa.news/${endpoint}: ${res.status} ${res.statusText}`);
   }
   const response = await res.json();
   return response.tweets ?? [];
+}
+
+async function fetchWithTimeout(
+  url: string,
+  options: RequestInit,
+  timeoutMs: number
+): Promise<Response> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 // Returns { found, notFound } - does not throw on missing IDs
