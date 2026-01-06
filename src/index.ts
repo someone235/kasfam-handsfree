@@ -12,7 +12,7 @@ interface Tweet {
   id: string;
   text: string;
   url: string;
-  author: {
+  author?: {
     username: string;
   };
 }
@@ -20,6 +20,17 @@ interface Tweet {
 type TweetSource = "kaspa-news" | "x-api" | "both";
 
 type TweetStore = ReturnType<typeof createTweetStore>;
+
+const KASPA_NEWS_BASE_URL = "https://kaspa.news/api";
+const KASPA_NEWS_ENDPOINTS = [
+  "kaspa-tweets",
+  "focused-tweets",
+  "developer-tweets",
+  "builder-tweets",
+  "miners-tweets",
+] as const;
+type KaspaNewsEndpoint = (typeof KASPA_NEWS_ENDPOINTS)[number];
+const KASPA_NEWS_TIMEOUT_MS = 15000;
 
 interface Round1Result {
   tweet: Tweet;
@@ -32,14 +43,29 @@ function log(msg: string): void {
 }
 
 async function getKaspaNewsFeed(limit?: number): Promise<Tweet[]> {
-  const res = await fetch("https://kaspa.news/api/kaspa-tweets", {
-    headers: { Accept: "application/json" },
+  const results = await Promise.allSettled(
+    KASPA_NEWS_ENDPOINTS.map((endpoint) => fetchKaspaNewsEndpoint(endpoint))
+  );
+
+  const allTweets: Tweet[] = [];
+  let successCount = 0;
+
+  results.forEach((result, index) => {
+    const endpoint = KASPA_NEWS_ENDPOINTS[index];
+    if (result.status === "fulfilled") {
+      successCount++;
+      log(`Fetched ${result.value.length} tweets from kaspa.news/${endpoint}`);
+      allTweets.push(...result.value);
+      return;
+    }
+
+    const reason = result.reason instanceof Error ? result.reason.message : String(result.reason);
+    console.warn(`Warning: Failed to fetch kaspa.news/${endpoint}: ${reason}`);
   });
-  if (!res.ok) {
-    throw new Error(`Failed to fetch kaspa tweets: ${res.status} ${res.statusText}`);
+
+  if (successCount === 0) {
+    throw new Error("Failed to fetch tweets from any kaspa.news endpoint");
   }
-  const response = await res.json();
-  const allTweets = response.tweets ?? [];
 
   // apply client-side limiting if specified
   if (limit !== undefined && limit > 0) {
@@ -49,18 +75,47 @@ async function getKaspaNewsFeed(limit?: number): Promise<Tweet[]> {
   return allTweets;
 }
 
+async function fetchKaspaNewsEndpoint(endpoint: KaspaNewsEndpoint): Promise<Tweet[]> {
+  const url = `${KASPA_NEWS_BASE_URL}/${endpoint}`;
+  let res: Response;
+  try {
+    res = await fetchWithTimeout(
+      url,
+      { headers: { Accept: "application/json" } },
+      KASPA_NEWS_TIMEOUT_MS
+    );
+  } catch (error) {
+    if (error instanceof Error && error.name === "AbortError") {
+      throw new Error(`Timed out fetching kaspa.news/${endpoint} after ${KASPA_NEWS_TIMEOUT_MS}ms`);
+    }
+    throw error;
+  }
+  if (!res.ok) {
+    throw new Error(`Failed to fetch kaspa.news/${endpoint}: ${res.status} ${res.statusText}`);
+  }
+  const response = await res.json();
+  return response.tweets ?? [];
+}
+
+async function fetchWithTimeout(
+  url: string,
+  options: RequestInit,
+  timeoutMs: number
+): Promise<Response> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 // Returns { found, notFound } - does not throw on missing IDs
 async function findTweetsInKaspaNews(
   tweetIds: string[]
 ): Promise<{ found: Tweet[]; notFound: string[] }> {
-  const res = await fetch("https://kaspa.news/api/kaspa-tweets", {
-    headers: { Accept: "application/json" },
-  });
-  if (!res.ok) {
-    throw new Error(`Failed to fetch kaspa tweets: ${res.status} ${res.statusText}`);
-  }
-  const response = await res.json();
-  const allTweets = response.tweets ?? [];
+  const allTweets = await getKaspaNewsFeed();
 
   const found = allTweets.filter((t: Tweet) => tweetIds.includes(t.id));
   const foundIds = found.map((t: Tweet) => t.id);
@@ -85,9 +140,9 @@ async function getTweetsByIds(source: TweetSource, tweetIds: string[]): Promise<
     // kaspa-news only: error if not found
     const { found, notFound } = await findTweetsInKaspaNews(tweetIds);
     if (notFound.length > 0) {
-      throw new Error(`Tweet ID(s) not found in kaspa.news: ${notFound.join(", ")}`);
+      throw new Error(`Tweet ID(s) not found in kaspa.news endpoints: ${notFound.join(", ")}`);
     }
-    log(`Found ${found.length} tweets in kaspa.news`);
+    log(`Found ${found.length} tweets in kaspa.news endpoints`);
     return found;
   }
 
@@ -106,11 +161,11 @@ async function getTweetsByIds(source: TweetSource, tweetIds: string[]): Promise<
   // source === "both": try kaspa.news first, fallback to X API for missing
   const { found, notFound } = await findTweetsInKaspaNews(tweetIds);
   if (found.length > 0) {
-    log(`Found ${found.length} tweets in kaspa.news`);
+    log(`Found ${found.length} tweets in kaspa.news endpoints`);
   }
 
   if (notFound.length > 0) {
-    log(`${notFound.length} tweets not in kaspa.news, checking X API...`);
+    log(`${notFound.length} tweets not in kaspa.news endpoints, checking X API...`);
     try {
       const xApiTweets = await getXApiTweetsByIds(notFound);
       log(`Fetched ${xApiTweets.length} tweets from X API`);
@@ -150,11 +205,11 @@ async function getTweetsFeed(source: TweetSource, limit?: number): Promise<Tweet
   if (source === "kaspa-news" || source === "both") {
     try {
       const kaspaNewsTweets = await getKaspaNewsFeed();
-      log(`Fetched ${kaspaNewsTweets.length} tweets from kaspa.news`);
+      log(`Fetched ${kaspaNewsTweets.length} tweets from kaspa.news endpoints`);
       addTweets(kaspaNewsTweets);
     } catch (error) {
       if (source === "both") {
-        console.warn(`Warning: Failed to fetch from kaspa.news: ${error}`);
+        console.warn(`Warning: Failed to fetch from kaspa.news endpoints: ${error}`);
       } else {
         throw error;
       }
@@ -455,7 +510,8 @@ async function main(): Promise<void> {
     // Filter tweets that need processing
     const tweetsToProcess: Tweet[] = [];
     for (const tweet of tweets) {
-      if (tweet.author.username === "kaspaunchained") {
+      const authorUsername = tweet.author?.username;
+      if (authorUsername === "kaspaunchained") {
         log(`Skipping self-tweet: ${tweet.id}`);
         continue;
       }

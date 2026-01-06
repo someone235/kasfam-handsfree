@@ -51,7 +51,7 @@ npm start
 
 ### CLI Options
 
-The app fetches tweets from kaspa.news by default, or directly from X API if configured. Use `--source` to switch sources, `--limit` to cap how many tweets are processed, or `--tweet-id` to process specific tweets.
+The app fetches tweets from kaspa.news by default, or directly from X API if configured. The kaspa.news source aggregates multiple feeds (kaspa-tweets, focused-tweets, developer-tweets, builder-tweets, miners-tweets). Use `--source` to switch sources, `--limit` to cap how many tweets are processed, or `--tweet-id` to process specific tweets.
 
 ```bash
 # process all tweets from kaspa.news (default)
