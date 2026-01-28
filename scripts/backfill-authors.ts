@@ -8,7 +8,36 @@
 import "dotenv/config";
 import Database from "better-sqlite3";
 import path from "path";
-import { createXClient } from "../src/xClient.js";
+
+type CreateXClient = typeof import("../src/xClient.js").createXClient;
+
+let cachedCreateXClient: CreateXClient | null = null;
+
+async function loadCreateXClient(): Promise<CreateXClient> {
+  if (cachedCreateXClient) {
+    return cachedCreateXClient;
+  }
+
+  const errors: string[] = [];
+
+  try {
+    const srcModule = await import("../src/xClient.js");
+    cachedCreateXClient = srcModule.createXClient;
+    return cachedCreateXClient;
+  } catch (error) {
+    errors.push(error instanceof Error ? error.message : String(error));
+  }
+
+  try {
+    const distModule = await import("../dist/xClient.js");
+    cachedCreateXClient = distModule.createXClient;
+    return cachedCreateXClient;
+  } catch (error) {
+    errors.push(error instanceof Error ? error.message : String(error));
+  }
+
+  throw new Error(`Failed to load xClient from src or dist: ${errors.join(" | ")}`);
+}
 
 const DB_PATH = process.env.SQLITE_DB_PATH || "data/app.db";
 const KASPA_NEWS_URL = "https://kaspa.news/api/kaspa-tweets";
@@ -51,6 +80,7 @@ async function fetchAuthorsFromXApi(tweetIds: string[]): Promise<Map<string, str
 
   log(`Fetching ${tweetIds.length} tweets from X API...`);
   try {
+    const createXClient = await loadCreateXClient();
     const client = createXClient();
     const authorMap = new Map<string, string>();
     const batchSize = 100;
