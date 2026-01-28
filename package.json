@@ -11,7 +11,8 @@
     "lint": "tsc --noEmit",
     "migrate": "node scripts/run-migrations.mjs",
     "reset-db": "node scripts/reset-db.mjs",
-    "web": "tsx src/server.ts"
+    "web": "tsx src/server.ts",
+    "backfill-authors": "tsx scripts/backfill-authors.ts"
   },
   "keywords": [],
   "author": "",

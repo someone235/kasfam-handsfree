@@ -3,12 +3,12 @@
  * Backfill author usernames for human-approved tweets.
  * Fetches author info from kaspa.news API first, falls back to X API.
  *
- * Usage: npx tsx scripts/backfill-authors.ts [--dry-run]
+ * Usage: npm run backfill-authors -- [--dry-run]
  */
 import "dotenv/config";
 import Database from "better-sqlite3";
 import path from "path";
-import { createXClient } from "../dist/xClient.js";
+import { createXClient } from "../src/xClient.js";
 
 const DB_PATH = process.env.SQLITE_DB_PATH || "data/app.db";
 const KASPA_NEWS_URL = "https://kaspa.news/api/kaspa-tweets";

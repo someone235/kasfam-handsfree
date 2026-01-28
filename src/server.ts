@@ -72,10 +72,19 @@ app.get("/api/admin/tweets", (req, res) => {
   const { filters, pagination } = parseFilters(req.query);
   const { tweets, total, page, pageSize } = store.list(filters, pagination);
 
+  const defaultFrequency = {
+    postsLast7Days: 0,
+    postsLast30Days: 0,
+    frequencyState: "fresh" as const,
+  };
+  const frequencyByAuthor = store.getAuthorFrequencies(
+    tweets.map((t) => t.authorUsername).filter((author): author is string => Boolean(author))
+  );
+
   const responseData = tweets.map((t) => {
     const authorFrequency = t.authorUsername
-      ? store.getAuthorFrequency(t.authorUsername)
-      : { postsLast7Days: 0, postsLast30Days: 0, frequencyState: "fresh" as const };
+      ? (frequencyByAuthor.get(t.authorUsername) ?? defaultFrequency)
+      : defaultFrequency;
 
     return {
       ...t,

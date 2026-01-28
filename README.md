@@ -110,6 +110,15 @@ npm run reset-db
 
 Ensure there are no other processes running.
 
+## Backfill author usernames
+
+Populate `authorUsername` for existing human-approved tweets:
+
+```bash
+npm run backfill-authors -- --dry-run
+npm run backfill-authors
+```
+
 ## Moderation dashboard
 
 Review stored tweets and adjust the human decision field via the built-in web UI:

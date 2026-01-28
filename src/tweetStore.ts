@@ -357,6 +357,55 @@ export function createTweetStore() {
         frequencyState: computeFrequencyState(postsLast7Days, postsLast30Days),
       };
     },
+    getAuthorFrequencies(authorUsernames: string[]): Map<string, AuthorFrequency> {
+      const uniqueUsernames = Array.from(
+        new Set(authorUsernames.filter((author) => author && author.trim() !== ""))
+      );
+
+      if (uniqueUsernames.length === 0) {
+        return new Map();
+      }
+
+      const params: Record<string, string> = {};
+      const placeholders = uniqueUsernames
+        .map((author, index) => {
+          const key = `author${index}`;
+          params[key] = author;
+          return `@${key}`;
+        })
+        .join(", ");
+
+      const rows = db
+        .prepare(
+          `
+        SELECT authorUsername as authorUsername,
+               SUM(CASE WHEN datetime(COALESCE(updatedAt, createdAt)) >= datetime('now', '-7 days') THEN 1 ELSE 0 END) as postsLast7Days,
+               SUM(CASE WHEN datetime(COALESCE(updatedAt, createdAt)) >= datetime('now', '-30 days') THEN 1 ELSE 0 END) as postsLast30Days
+        FROM tweets
+        WHERE authorUsername IN (${placeholders})
+          AND humanDecision = 'APPROVED'
+        GROUP BY authorUsername
+      `
+        )
+        .all(params) as {
+        authorUsername: string;
+        postsLast7Days: number;
+        postsLast30Days: number;
+      }[];
+
+      const result = new Map<string, AuthorFrequency>();
+      for (const row of rows) {
+        const postsLast7Days = Number(row.postsLast7Days) || 0;
+        const postsLast30Days = Number(row.postsLast30Days) || 0;
+        result.set(row.authorUsername, {
+          postsLast7Days,
+          postsLast30Days,
+          frequencyState: computeFrequencyState(postsLast7Days, postsLast30Days),
+        });
+      }
+
+      return result;
+    },
     close() {
       db.close();
     },
