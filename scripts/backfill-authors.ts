@@ -52,12 +52,19 @@ async function fetchAuthorsFromXApi(tweetIds: string[]): Promise<Map<string, str
   log(`Fetching ${tweetIds.length} tweets from X API...`);
   try {
     const client = createXClient();
-    const tweets = await client.getTweetsByIds(tweetIds);
-
     const authorMap = new Map<string, string>();
-    for (const tweet of tweets) {
-      if (tweet.author?.username && tweet.author.username !== "unknown") {
-        authorMap.set(tweet.id, tweet.author.username);
+    const batchSize = 100;
+    for (let i = 0; i < tweetIds.length; i += batchSize) {
+      const batch = tweetIds.slice(i, i + batchSize);
+      try {
+        const tweets = await client.getTweetsByIds(batch);
+        for (const tweet of tweets) {
+          if (tweet.author?.username && tweet.author.username !== "unknown") {
+            authorMap.set(tweet.id, tweet.author.username);
+          }
+        }
+      } catch (error) {
+        log(`X API batch error (${batch.length} ids): ${error}`);
       }
     }
     log(`Found ${authorMap.size} tweets with author info from X API`);
@@ -80,7 +87,7 @@ async function main(): Promise<void> {
     .prepare(
       `SELECT id FROM tweets 
        WHERE humanDecision = 'APPROVED' 
-       AND (authorUsername IS NULL OR authorUsername = '')`
+       AND (authorUsername IS NULL OR authorUsername = '' OR authorUsername = 'unknown')`
     )
     .all() as { id: string }[];
 

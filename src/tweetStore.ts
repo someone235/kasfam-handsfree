@@ -88,6 +88,17 @@ function extractAuthorFromUrl(url: string): string | null {
   return match?.[1] ?? null;
 }
 
+function normalizeAuthorUsername(authorUsername?: string | null): string | null {
+  if (!authorUsername) {
+    return null;
+  }
+  const trimmed = authorUsername.trim();
+  if (!trimmed || trimmed.toLowerCase() === "unknown") {
+    return null;
+  }
+  return trimmed;
+}
+
 function computeFrequencyState(postsLast7Days: number, postsLast30Days: number): FrequencyState {
   if (postsLast7Days === 0 && postsLast30Days === 0) {
     return "fresh";
@@ -127,7 +138,8 @@ export function createTweetStore() {
 
   return {
     saveRaw(tweet: TweetRawInput) {
-      const authorUsername = tweet.authorUsername ?? extractAuthorFromUrl(tweet.url);
+      const normalized = normalizeAuthorUsername(tweet.authorUsername);
+      const authorUsername = normalized ?? extractAuthorFromUrl(tweet.url);
       insertRaw.run({ ...tweet, authorUsername });
     },
     save(decision: TweetDecisionInput) {
